@@ -72,6 +72,24 @@ def ajustar_centro_custo(valor):
     v_norm = normalize_text(v)
     return mapa.get(v_norm, v)
 
+
+def nome_mes(numero):
+    meses = {
+        1: "janeiro",
+        2: "fevereiro",
+        3: "março",
+        4: "abril",
+        5: "maio",
+        6: "junho",
+        7: "julho",
+        8: "agosto",
+        9: "setembro",
+        10: "outubro",
+        11: "novembro",
+        12: "dezembro",
+    }
+    return meses.get(numero, "")
+
 # ============================
 # FUNÇÃO PRINCIPAL
 # ============================
@@ -182,27 +200,14 @@ def converter_w4(df_w4, df_categorias_prep):
         for v, d in zip(df["Valor total"], df["is_despesa"])
     ]
 
-    df_ignorados = pd.DataFrame()
-
-    if "Id Item tesouraria" in df.columns:
-        ids = df["Id Item tesouraria"]
-        ids_limpo = ids.astype(str).str.strip()
-
-        mask_duplicado = (
-            ids.notna()
-            & (ids_limpo != "")
-            & ids_limpo.duplicated(keep="first")
-        )
-
-        df_ignorados = df.loc[mask_duplicado].copy()
-        df = df.loc[~mask_duplicado].copy()
-
-    data_tes = formatar_data_coluna(df["Data da Tesouraria"])
+    data_tes = pd.to_datetime(df["Data da Tesouraria"], errors="coerce")
+    venc = pd.to_datetime(df.get("Vencimento"), errors="coerce")
+    venc_final = venc.fillna(data_tes)
 
     out = pd.DataFrame()
-    out["Data de Competência"] = data_tes
-    out["Data de Vencimento"] = data_tes
-    out["Data de Pagamento"] = data_tes
+    out["Data de Competência"] = data_tes.dt.strftime("%d/%m/%Y")
+    out["Data de Vencimento"] = venc_final.dt.strftime("%d/%m/%Y")
+    out["Data de Pagamento"] = data_tes.dt.strftime("%d/%m/%Y")
     out["Valor"] = df["Valor_final"]
     out["Categoria"] = df["Categoria_final"]
 
@@ -225,7 +230,7 @@ def converter_w4(df_w4, df_categorias_prep):
 
     out["Observações"] = ""
 
-    return out, df_ignorados
+    return out
 
 # ============================
 # CARREGAR ARQUIVO W4
@@ -255,7 +260,21 @@ arq_w4 = st.file_uploader(
 if arq_w4:
     try:
         df_w4 = carregar_arquivo_w4(arq_w4)
-        df_final, _ = converter_w4(df_w4, df_cat_prep)
+        df_final = converter_w4(df_w4, df_cat_prep)
+
+        disponivel = ""
+        if "Disponível" in df_w4.columns:
+            disponivel = str(df_w4["Disponível"].dropna().iloc[0]).strip()
+
+        data_mes = pd.to_datetime(
+            df_w4["Data da Tesouraria"], errors="coerce"
+        ).dropna()
+
+        mes_nome = ""
+        if not data_mes.empty:
+            mes_nome = nome_mes(data_mes.iloc[0].month)
+
+        nome_arquivo = f"{disponivel} - {mes_nome}.xlsx".strip(" -")
 
         buffer = BytesIO()
         df_final.to_excel(
@@ -268,7 +287,7 @@ if arq_w4:
         st.download_button(
             label="📥 Baixar arquivo convertido",
             data=buffer,
-            file_name="conta_azul_convertido.xlsx",
+            file_name=nome_arquivo,
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         )
 
